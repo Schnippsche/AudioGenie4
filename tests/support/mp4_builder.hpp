@@ -131,7 +131,9 @@ inline uint32_t fourcc(std::string_view t) {
 // size u32 (header + payload), type, payload.
 inline Bytes box(std::string_view type, const Bytes& payload = {}) {
     if (type.size() != 4) throw std::invalid_argument("a box type has four bytes");
-    Bytes b = u32(8 + payload.size());
+    Bytes b;
+    b.reserve(8 + payload.size());  // also keeps gcc 13 on ARM64 from a false -Warray-bounds in the growing of the vector
+    append(b, u32(8 + payload.size()));
     append(b, text(type));
     append(b, payload);
     return b;

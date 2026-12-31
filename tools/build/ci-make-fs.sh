@@ -29,8 +29,9 @@ case "$fs" in
 esac
 
 if [ -n "$packages" ]; then sudo apt-get install -y -qq $packages > /dev/null; fi
-if [ "$fs" = "exfat" ] && ! grep -qw exfat /proc/filesystems; then
-  # the kernel of the hosted runners has no exfat driver; the extra modules of its package have one
+# /proc/filesystems lists a driver only when it is loaded, so it is loaded first
+if [ "$fs" = "exfat" ] && ! grep -qw exfat /proc/filesystems && ! sudo modprobe exfat 2> /dev/null; then
+  # the kernel of some hosted runners has no exfat driver; the extra modules of its package have one
   sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null
   sudo modprobe exfat
 fi
