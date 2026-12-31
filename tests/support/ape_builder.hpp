@@ -214,7 +214,7 @@ inline Bytes wav_header(uint32_t channels, uint32_t rate, uint32_t bits, uint32_
     detail::put_le(b, channels, 2);
     detail::put_le(b, rate, 4);
     detail::put_le(b, static_cast<uint64_t>(rate) * channels * (bits / 8), 4);
-    detail::put_le(b, channels * (bits / 8), 2);
+    detail::put_le(b, static_cast<uint64_t>(channels) * (bits / 8), 2);
     detail::put_le(b, bits, 2);
     detail::append_text(b, "data");
     detail::put_le(b, data_bytes, 4);

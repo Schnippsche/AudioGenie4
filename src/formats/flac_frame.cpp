@@ -37,7 +37,7 @@ constexpr auto kCrc16Table = make_crc16_table();
 constexpr uint32_t block_size_of_code(unsigned code) noexcept {
     if (code == 1) return 192;
     if (code >= 2 && code <= 5) return 576u << (code - 2);
-    return 256u << (code - 8);   // 8-15
+    return 256u << (code & 7u);   // 8-15
 }
 
 // Table 15: sample rate codes 0b0001-0b1011.

@@ -286,7 +286,10 @@ ResolvedEdits resolve_wav(const FileModel& model, const ByteSource& src, const T
             id3_removed += t.type == TagType::Id3v2InContainer ? 1 : 0;
             continue;
         }
-        if (t.type == TagType::RiffInfo && ++infos_found == 1) info = &t;
+        if (t.type == TagType::RiffInfo) {
+            if (infos_found == 0) info = &t;
+            ++infos_found;
+        }
         if (!id3 && t.type == TagType::Id3v2InContainer) id3 = &t;
         if (!front && is_id3v2(t.type) && t.position == TagPosition::Start && t.range.end() <= form.node->range.offset) front = &t;
     }

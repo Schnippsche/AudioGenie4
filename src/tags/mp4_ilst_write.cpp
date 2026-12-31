@@ -196,11 +196,14 @@ Now value_now(const State& s, const Atom& a) {
             at += header;
             continue;
         }
-        if (be(head, 4, 4) == kData && rank-- == 0) {
-            if (size < header + 8) break;
-            Now n{size - header - 8, Bytes(static_cast<size_t>(std::min<uint64_t>(size - header - 8, uint64_t{64} * 1024)))};
-            read_exact(src, at + header + 8, n.bytes);
-            return n;
+        if (be(head, 4, 4) == kData) {
+            if (rank == 0) {
+                if (size < header + 8) break;
+                Now n{size - header - 8, Bytes(static_cast<size_t>(std::min<uint64_t>(size - header - 8, uint64_t{64} * 1024)))};
+                read_exact(src, at + header + 8, n.bytes);
+                return n;
+            }
+            --rank;
         }
         at += size;
     }

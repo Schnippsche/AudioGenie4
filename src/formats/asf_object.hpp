@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -33,20 +34,20 @@ constexpr AsfGuid asf_guid(const char (&text)[37]) {
         if (c >= '0' && c <= '9') return c - '0';
         if (c >= 'a' && c <= 'f') return c - 'a' + 10;
         if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        throw "not a hexadecimal digit";
+        throw std::invalid_argument("not a hexadecimal digit");
     };
     std::array<unsigned, 16> in{};   // the 16 bytes in the order of the text
     size_t n = 0;
     for (size_t i = 0; i < 36;) {
         if (text[i] == '-') {
-            if (i != 8 && i != 13 && i != 18 && i != 23) throw "a dash in the wrong place";
+            if (i != 8 && i != 13 && i != 18 && i != 23) throw std::invalid_argument("a dash in the wrong place");
             ++i;
             continue;
         }
         in[n++] = static_cast<unsigned>(hex(text[i]) * 16 + hex(text[i + 1]));
         i += 2;
     }
-    if (n != 16) throw "a GUID has 16 bytes";
+    if (n != 16) throw std::invalid_argument("a GUID has 16 bytes");
     AsfGuid out{};
     for (size_t i = 0; i < 4; ++i) out[i] = static_cast<std::byte>(in[3 - i]);
     for (size_t i = 0; i < 2; ++i) out[4 + i] = static_cast<std::byte>(in[5 - i]);
