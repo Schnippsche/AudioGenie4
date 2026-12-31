@@ -127,7 +127,7 @@ The mixed set (step 6) is walked on a third fresh copy of the MP3 (`tagedit.mix.
 - **The library calls the `ag4_io` callbacks of every caller** (since M2.4: the analysis and the later reads of the read path go through them, also with
   `__stdcall` on x86 from C and C#). The log and progress callbacks are set and cleared, but nothing calls them yet.
 - **Delphi, VB6, VB.NET, XProfan and Java**: see [bindings](../../bindings/README.md).
-- **Python on x86 is not run here** (this machine has no 32-bit Python): the `windows-x64-x86` job of the CI runs it with a 32-bit Python. The same job
+- **Python on x86 is not run here** (this machine has no 32-bit Python): the job `windows x86` of the CI runs it with a 32-bit Python. The same job
   and the other jobs run C# through `dotnet` on Linux and macOS and everything on ARM64 and macOS. These runs are by GitHub's hosted runners and need a push or a start by hand: `check-all` does not repeat them.
 - **The expectation per platform is part of the scenario.** `caps.flags_match_platform` expects `AG4_CAP_OFD_LOCKS` on Linux only (macOS takes `flock`,
   Windows has no OFD locks); the first macOS run showed that the C caller had assumed "every POSIX system".

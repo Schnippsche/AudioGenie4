@@ -167,63 +167,49 @@ jobs:
           sh tools/build/ci-make-fs.sh --unmount exfat
           exit $code
 
-  windows-x64-x86:
-    name: windows x64 and x86
+  windows:
+    name: windows ${{ matrix.arch }}
     if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["cheap","all","windows"]'), inputs.which) || github.event_name != 'workflow_dispatch' && !github.event.repository.private
     runs-on: windows-2025
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]   # side by side: one after the other the four builds take more than an hour
+    defaults:
+      run:
+        shell: cmd
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        if: matrix.arch == 'x86'
         with:
           python-version: '3.12'
           architecture: x86
       - name: tell the caller driver where the 32-bit Python is
+        if: matrix.arch == 'x86'
         shell: pwsh
         run: Add-Content -Path $env:GITHUB_ENV -Value ('AG4_PYTHON_X86=' + (python -c 'import sys; print(sys.executable)'))
-      - name: build and test, x64 debug
-        shell: cmd
-        run: tools\build\build.bat x64 debug
-      - name: callers of the C ABI, x64 debug
+      - name: build and test, debug
+        run: tools\build\build.bat ${{ matrix.arch }} debug
+      - name: callers of the C ABI, debug
         if: ${{ !cancelled() }}
-        shell: cmd
-        run: tools\build\run-abi-callers.bat x64 debug
-      - name: build and test, x86 debug
-        if: ${{ !cancelled() }}
-        shell: cmd
-        run: tools\build\build.bat x86 debug
-      - name: callers of the C ABI, x86 debug (with the 32-bit Python)
-        if: ${{ !cancelled() }}
-        shell: cmd
-        run: tools\build\run-abi-callers.bat x86 debug
+        run: tools\build\run-abi-callers.bat ${{ matrix.arch }} debug
       - name: export names of the header and the .def
-        if: ${{ !cancelled() }}
-        shell: cmd
+        if: ${{ !cancelled() && matrix.arch == 'x64' }}
         run: py -3 -I tools\check\check_exports.py include\ag4\ag4.h src\abi\ag4.def
       - name: file system tests on the disks of the runner (C and D)
-        if: ${{ !cancelled() }}
-        shell: cmd
+        if: ${{ !cancelled() && matrix.arch == 'x64' }}
         run: tools\build\test-matrix.bat x64 "%TEMP%" "D:\ag4-roots"
-      - name: build and test, x64 release
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
-        shell: cmd
-        run: tools\build\build.bat x64 release
-      - name: callers of the C ABI, x64 release
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
-        shell: cmd
-        run: tools\build\run-abi-callers.bat x64 release
-      - name: build and test, x86 release
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
-        shell: cmd
-        run: tools\build\build.bat x86 release
-      - name: callers of the C ABI, x86 release
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
-        shell: cmd
-        run: tools\build\run-abi-callers.bat x86 release
       - name: file system tests, x86
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
-        shell: cmd
+        if: ${{ !cancelled() && matrix.arch == 'x86' && github.event_name == 'workflow_dispatch' }}
         run: tools\build\test-matrix.bat x86 "%TEMP%"
+      - name: build and test, release
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        run: tools\build\build.bat ${{ matrix.arch }} release
+      - name: callers of the C ABI, release
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        run: tools\build\run-abi-callers.bat ${{ matrix.arch }} release
 
   windows-arm64:
     name: windows arm64
