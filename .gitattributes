@@ -1,0 +1,49 @@
+# Text is stored with LF. AG4 is portable: its own sources are checked out with LF on every platform (MSVC, clang and gcc read them).
+* text=auto eol=lf
+
+# Windows-only files need CRLF (cmd, PowerShell, VB6, Visual Studio)
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+*.ps1     text eol=crlf
+*.bas     text eol=crlf
+*.cls     text eol=crlf
+*.frm     text eol=crlf
+*.vbp     text eol=crlf
+*.vcxproj text eol=crlf
+*.filters text eol=crlf
+*.sln     text eol=crlf
+*.slnx    text eol=crlf
+
+bindings/xprofan/*.inc text eol=crlf
+
+# Binary files are never converted (audio fixtures, images, archives, libraries)
+*.dll  binary
+*.lib  binary
+*.so   binary
+*.dylib binary
+*.a    binary
+*.exe  binary
+*.obj  binary
+*.o    binary
+*.zip  binary
+*.bmp  binary
+*.gif  binary
+*.jpg  binary
+*.png  binary
+*.webp binary
+*.ico  binary
+*.mp3  binary
+*.mp2  binary
+*.wav  binary
+*.flac binary
+*.ogg  binary
+*.opus binary
+*.m4a  binary
+*.mp4  binary
+*.wma  binary
+*.wv   binary
+*.tta  binary
+*.ape  binary
+*.mpc  binary
+*.aac  binary
+*.bin  binary

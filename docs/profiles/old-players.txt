@@ -1,0 +1,4 @@
+Id3v2Version = 3
+Mp3.Write = Id3v2:create, Id3v1:create
+Aac.Write = Id3v2:create, Id3v1:create
+Tta.Write = Id3v2:create, Id3v1:create

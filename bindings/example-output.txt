@@ -1,0 +1,30 @@
+version 0.1.0
+mpeg audio: yes
+44100 Hz, 2 channel(s), 1044 ms
+digest 3c978929da91f5767d240856d048718f
+edited title: Grüße aus 東京
+changes: yes
+title: Grüße aus 東京
+artists: An Artist
+mood: Calm
+composer: (none)
+tag of type 4
+  TIT2 [] = Grüße aus 東京
+  TPE1 [] = An Artist
+  TALB [] = Testalbum
+  TDRC [] = 2024
+  TRCK [] = 3
+  TCON [] = Rock
+  TXXX [comment] = Kommentar
+  TSSE [] = Lavf62.12.100
+  TXXX [MOOD] = Calm
+  APIC [Front] = 
+  TXXX [Answer] = 42
+picture: image/jpeg, 64 x 64, 248 bytes, Front, same bytes
+audio unchanged: yes
+after the removal: 0 picture(s), artist (none)
+missing file: NotFound
+batch: Ok, Grüße aus 東京
+batch: NotFound, no file
+warnings of the configuration: 1
+batch threads: 2

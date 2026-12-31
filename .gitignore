@@ -1,0 +1,37 @@
+# Build output (CMake presets, Visual Studio, IDEs)
+/build/
+/out/
+.vs/
+.vscode/
+.idea/
+CMakeUserPresets.json
+*.user
+*.suo
+*.obj
+*.o
+*.pdb
+*.ilk
+
+# Test and tool output
+tests/out/
+tools/**/out/
+
+# Internal benchmarks and profiler (comparisons with other libraries): kept locally, not published
+tools/bench/
+
+# Python
+__pycache__/
+*.pyc
+
+# Claude Code
+.claude/
+.superpowers/
+/CLAUDE.md
+
+# IntelliJ
+*.iml
+tests/abi/obj/
+
+# Local credentials: never in the repository
+.env
+.env.*

@@ -1,0 +1,8 @@
+Flac.Write = VorbisComment:create
+Flac.Remove = Id3v2, Ape, Id3v1
+Ogg.Write = VorbisComment:create
+Ogg.Remove = Id3v2, Ape, Id3v1
+Mp4.Write = Ilst:create
+Mp4.Remove = Id3v2, Ape, Id3v1
+Asf.Write = AsfContent:create, AsfExtended:create, AsfMetadata, AsfLibrary
+Asf.Remove = Id3v2, Ape, Id3v1

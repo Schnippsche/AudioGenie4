@@ -1,0 +1,340 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Build, tests, the callers of the C ABI and the file system tests on the hosted runners.
+# A push to main and a pull request run the group "cheap", without the sanitizers and the Windows release builds, and only while the repository is
+# public (the minutes of a private one are limited).  Everything else is started by hand (Actions, "Run workflow", input "which", or
+# gh workflow run ci.yml -f which=...); "all" belongs before every release.  The scripts are the same ones the development machine runs (tools/build, check-all.bat).
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+    inputs:
+      which:
+        description: 'cheap = Linux x64, Windows x64/x86 and the short fuzz run; all; or one group'
+        type: choice
+        default: cheap
+        options: [cheap, all, linux, windows, macos, arm, filesystems, fuzz, bigendian]
+
+permissions:
+  contents: read
+
+# A newer run cancels an older one with the same "which" only.
+concurrency:
+  group: ci-${{ inputs.which || github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-x64:
+    name: linux x64
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["cheap","all","linux"]'), inputs.which) || github.event_name != 'workflow_dispatch' && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: build and test, debug
+        run: sh tools/build/build-linux.sh debug
+      - name: callers of the C ABI, debug
+        if: ${{ !cancelled() }}
+        run: sh tools/build/run-abi-callers.sh debug
+      - name: build and test, release
+        if: ${{ !cancelled() }}
+        run: sh tools/build/build-linux.sh release
+      - name: callers of the C ABI, release
+        if: ${{ !cancelled() }}
+        run: sh tools/build/run-abi-callers.sh release
+      - name: bindings (Python; the generated parts)
+        if: ${{ !cancelled() }}
+        run: python3 -I bindings/test.py "$HOME/ag4-build/bin/Release/libag4.so"
+      - name: file system tests on tmpfs and the disk of the runner
+        if: ${{ !cancelled() }}
+        run: sh tools/build/matrix-linux.sh
+      - name: build and test, debug with AddressSanitizer and UBSan
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        run: sh tools/build/build-linux.sh debug asan
+      - name: build and test, debug with ThreadSanitizer
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        run: sh tools/build/build-linux.sh debug tsan
+
+  fuzz-short:
+    name: fuzz (short)
+    # every libFuzzer target for 60 s over its seeds and the corpus it grows in this run (plan M2.5, Task 6; clang 18 of the runner)
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["cheap","all","fuzz"]'), inputs.which) || github.event_name != 'workflow_dispatch' && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45   # 25 targets x 60 s one after the other plus the build: 30 minutes stopped the run at the 25th target (fuzz_aac, M2.6h)
+    steps:
+      - uses: actions/checkout@v7
+      - name: build the fuzz targets with clang, ASan and UBSan, run them over their seeds
+        run: sh tools/build/build-fuzz.sh
+      - name: every target for 60 s
+        run: AG4_FUZZ_CRASHES=$RUNNER_TEMP/ag4-fuzz-crashes sh tools/build/run-fuzz.sh 60
+      - name: the inputs that crashed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-crashes
+          path: ${{ runner.temp }}/ag4-fuzz-crashes
+
+  linux-arm64:
+    name: linux arm64
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["all","arm"]'), inputs.which)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: build and test, debug
+        run: sh tools/build/build-linux.sh debug
+      - name: callers of the C ABI, debug
+        if: ${{ !cancelled() }}
+        run: sh tools/build/run-abi-callers.sh debug
+      - name: build and test, release
+        if: ${{ !cancelled() }}
+        run: sh tools/build/build-linux.sh release
+      - name: callers of the C ABI, release
+        if: ${{ !cancelled() }}
+        run: sh tools/build/run-abi-callers.sh release
+      - name: file system tests on tmpfs and the disk of the runner
+        if: ${{ !cancelled() }}
+        run: sh tools/build/matrix-linux.sh
+
+  linux-s390x:
+    name: linux s390x (big endian, QEMU)
+    # big-endian Linux under QEMU in Docker, the release build; from scratch about
+    # 22 minutes on the 16 cores of the development machine (the compiling under QEMU; the tests about 1 minute), so more on the 4 of the runner
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["all","bigendian"]'), inputs.which)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: s390x
+      - name: build the image
+        run: docker build --platform linux/s390x -t ag4-s390x -f tools/docker/s390x.Dockerfile tools/docker
+      - name: build and test, release; callers of the C ABI
+        run: docker run --rm --platform linux/s390x -v "$PWD:/src:ro" -e AG4_BUILD_DIR=/build/ag4 ag4-s390x sh /src/tools/build/docker-inside.sh release
+
+  linux-filesystems:
+    name: linux file systems
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["all","filesystems"]'), inputs.which)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: build and test, debug
+        run: sh tools/build/build-linux.sh debug
+      - name: ext4
+        if: ${{ !cancelled() }}
+        run: |
+          root=$(sh tools/build/ci-make-fs.sh ext4)
+          code=0
+          sh tools/build/test-matrix.sh "$root" || code=$?
+          sh tools/build/ci-make-fs.sh --unmount ext4
+          exit $code
+      - name: xfs
+        if: ${{ !cancelled() }}
+        run: |
+          root=$(sh tools/build/ci-make-fs.sh xfs)
+          code=0
+          sh tools/build/test-matrix.sh "$root" || code=$?
+          sh tools/build/ci-make-fs.sh --unmount xfs
+          exit $code
+      - name: btrfs
+        if: ${{ !cancelled() }}
+        run: |
+          root=$(sh tools/build/ci-make-fs.sh btrfs)
+          code=0
+          sh tools/build/test-matrix.sh "$root" || code=$?
+          sh tools/build/ci-make-fs.sh --unmount btrfs
+          exit $code
+      - name: fat32 (vfat)
+        if: ${{ !cancelled() }}
+        run: |
+          root=$(sh tools/build/ci-make-fs.sh vfat)
+          code=0
+          sh tools/build/test-matrix.sh "$root" || code=$?
+          sh tools/build/ci-make-fs.sh --unmount vfat
+          exit $code
+      - name: exfat
+        if: ${{ !cancelled() }}
+        run: |
+          root=$(sh tools/build/ci-make-fs.sh exfat)
+          code=0
+          sh tools/build/test-matrix.sh "$root" || code=$?
+          sh tools/build/ci-make-fs.sh --unmount exfat
+          exit $code
+
+  windows-x64-x86:
+    name: windows x64 and x86
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["cheap","all","windows"]'), inputs.which) || github.event_name != 'workflow_dispatch' && !github.event.repository.private
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          architecture: x86
+      - name: tell the caller driver where the 32-bit Python is
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_ENV -Value ('AG4_PYTHON_X86=' + (python -c 'import sys; print(sys.executable)'))
+      - name: build and test, x64 debug
+        shell: cmd
+        run: tools\build\build.bat x64 debug
+      - name: callers of the C ABI, x64 debug
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: tools\build\run-abi-callers.bat x64 debug
+      - name: build and test, x86 debug
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: tools\build\build.bat x86 debug
+      - name: callers of the C ABI, x86 debug (with the 32-bit Python)
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: tools\build\run-abi-callers.bat x86 debug
+      - name: export names of the header and the .def
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: py -3 -I tools\check\check_exports.py include\ag4\ag4.h src\abi\ag4.def
+      - name: file system tests on the disks of the runner (C and D)
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: tools\build\test-matrix.bat x64 "%TEMP%" "D:\ag4-roots"
+      - name: build and test, x64 release
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        shell: cmd
+        run: tools\build\build.bat x64 release
+      - name: callers of the C ABI, x64 release
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        shell: cmd
+        run: tools\build\run-abi-callers.bat x64 release
+      - name: build and test, x86 release
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        shell: cmd
+        run: tools\build\build.bat x86 release
+      - name: callers of the C ABI, x86 release
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        shell: cmd
+        run: tools\build\run-abi-callers.bat x86 release
+      - name: file system tests, x86
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        shell: cmd
+        run: tools\build\test-matrix.bat x86 "%TEMP%"
+
+  windows-arm64:
+    name: windows arm64
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["all","arm"]'), inputs.which)
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: build and test, arm64 debug
+        shell: cmd
+        run: tools\build\build.bat arm64 debug
+      - name: callers of the C ABI, arm64 debug
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: tools\build\run-abi-callers.bat arm64 debug
+      - name: file system tests
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: tools\build\test-matrix.bat arm64 "%TEMP%"
+      - name: build and test, arm64 release
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: tools\build\build.bat arm64 release
+
+  windows-filesystems:
+    name: windows file systems
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["all","filesystems"]'), inputs.which)
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: build and test, x64 debug
+        shell: cmd
+        run: tools\build\build.bat x64 debug
+      - name: fat32
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $root = (powershell -NoProfile -File tools\build\ci-make-vhd.ps1 -FileSystem fat32 | Select-Object -Last 1)
+          if (-not $root) { exit 1 }
+          try { & cmd.exe /c "tools\build\test-matrix.bat x64 `"$root`""; $code = $LASTEXITCODE } finally { powershell -NoProfile -File tools\build\ci-make-vhd.ps1 -FileSystem fat32 -Detach }
+          exit $code
+      - name: exfat
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $root = (powershell -NoProfile -File tools\build\ci-make-vhd.ps1 -FileSystem exfat | Select-Object -Last 1)
+          if (-not $root) { exit 1 }
+          try { & cmd.exe /c "tools\build\test-matrix.bat x64 `"$root`""; $code = $LASTEXITCODE } finally { powershell -NoProfile -File tools\build\ci-make-vhd.ps1 -FileSystem exfat -Detach }
+          exit $code
+      - name: refs
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $root = (powershell -NoProfile -File tools\build\ci-make-vhd.ps1 -FileSystem refs | Select-Object -Last 1)
+          if (-not $root) { exit 1 }
+          try { & cmd.exe /c "tools\build\test-matrix.bat x64 `"$root`""; $code = $LASTEXITCODE } finally { powershell -NoProfile -File tools\build\ci-make-vhd.ps1 -FileSystem refs -Detach }
+          exit $code
+
+  macos:
+    name: macos ${{ matrix.arch }}
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON('["all","macos"]'), inputs.which)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    steps:
+      - uses: actions/checkout@v7
+      - name: build and test, debug
+        run: sh tools/build/build-linux.sh debug
+      - name: callers of the C ABI, debug
+        if: ${{ !cancelled() }}
+        run: sh tools/build/run-abi-callers.sh debug
+      - name: build and test, release
+        if: ${{ !cancelled() }}
+        run: sh tools/build/build-linux.sh release
+      - name: callers of the C ABI, release
+        if: ${{ !cancelled() }}
+        run: sh tools/build/run-abi-callers.sh release
+      - name: file system tests on APFS (the disk of the runner)
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$HOME/ag4-roots"
+          sh tools/build/test-matrix.sh "$HOME/ag4-roots"
+      - name: HFS+
+        if: ${{ !cancelled() }}
+        run: |
+          root=$(sh tools/build/ci-make-dmg.sh "HFS+")
+          code=0
+          sh tools/build/test-matrix.sh "$root" || code=$?
+          sh tools/build/ci-make-dmg.sh --detach "HFS+"
+          exit $code
+      - name: ExFAT
+        if: ${{ !cancelled() }}
+        run: |
+          root=$(sh tools/build/ci-make-dmg.sh "ExFAT")
+          code=0
+          sh tools/build/test-matrix.sh "$root" || code=$?
+          sh tools/build/ci-make-dmg.sh --detach "ExFAT"
+          exit $code
+      - name: FAT32
+        if: ${{ !cancelled() }}
+        run: |
+          root=$(sh tools/build/ci-make-dmg.sh "MS-DOS FAT32")
+          code=0
+          sh tools/build/test-matrix.sh "$root" || code=$?
+          sh tools/build/ci-make-dmg.sh --detach "MS-DOS FAT32"
+          exit $code

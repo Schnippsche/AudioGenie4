@@ -1,0 +1,17 @@
+<!-- SPDX-License-Identifier: LGPL-2.1-or-later -->
+<!-- Builds the C# caller of the C ABI with dotnet (Linux and macOS in the CI; Windows uses tools/build/run-cs-caller.ps1).  The source is the same file. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>caller-cs</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Caller.cs" />
+  </ItemGroup>
+</Project>

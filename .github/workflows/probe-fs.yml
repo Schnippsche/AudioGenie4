@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Second probe (plan M1.8, Task 5): the file system questions that the first run left open.  Started by hand only; prints "[probe]" lines.
+name: probe-fs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: linux ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: vfat with the owner of the runner user
+        continue-on-error: true
+        shell: bash
+        run: |
+          probe() { echo "[probe] $1: $2"; }
+          sudo apt-get install -y -qq dosfstools > /dev/null 2>&1 || true
+          image="$RUNNER_TEMP/ag4-vfat.img"
+          truncate -s 512M "$image"
+          device=$(sudo losetup -f --show "$image")
+          sudo mkfs.vfat -F 32 "$device" > /dev/null
+          sudo mkdir -p /mnt/ag4-vfat
+          sudo mount -o "uid=$(id -u),gid=$(id -g),umask=022,shortname=mixed,utf8" "$device" /mnt/ag4-vfat
+          if touch /mnt/ag4-vfat/probe.bin /mnt/ag4-vfat/Mixed-Case-Äöü.bin; then
+            probe vfat "mounted with uid/gid, files can be created; $(findmnt -no FSTYPE,OPTIONS /mnt/ag4-vfat)"
+          else
+            probe vfat "mounted with uid/gid but creating a file failed"
+          fi
+          sudo umount /mnt/ag4-vfat
+          sudo losetup -d "$device"
+
+      - name: exfat on Linux
+        continue-on-error: true
+        shell: bash
+        run: |
+          probe() { echo "[probe] $1: $2"; }
+          probe "exfat module in the running kernel" "$(sudo modprobe exfat 2>&1 && echo loaded || echo failed)"
+          probe "kernel fs modules" "$(ls /lib/modules/$(uname -r)/kernel/fs 2>&1 | tr '\n' ' ' | head -c 300)"
+          if ! grep -qw exfat /proc/filesystems; then
+            probe "linux-modules-extra" "$(sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" > /dev/null 2>&1 && echo installed || echo not available)"
+            probe "exfat module after the extra modules" "$(sudo modprobe exfat 2>&1 && echo loaded || echo failed)"
+          fi
+          probe "exfat in /proc/filesystems" "$(grep -w exfat /proc/filesystems || echo no)"
+          sudo apt-get install -y -qq exfatprogs exfat-fuse > /dev/null 2>&1 || true
+          image="$RUNNER_TEMP/ag4-exfat.img"
+          truncate -s 512M "$image"
+          sudo mkexfatfs "$image" > /dev/null 2>&1 || sudo mkfs.exfat "$image" > /dev/null 2>&1 || probe exfat "mkfs failed"
+          sudo mkdir -p /mnt/ag4-exfat
+          if grep -qw exfat /proc/filesystems; then
+            device=$(sudo losetup -f --show "$image")
+            sudo mount -o "uid=$(id -u),gid=$(id -g)" "$device" /mnt/ag4-exfat && probe exfat "kernel driver mount ok: $(findmnt -no FSTYPE,OPTIONS /mnt/ag4-exfat)" || probe exfat "kernel driver mount failed"
+            touch /mnt/ag4-exfat/probe.bin && probe exfat "a file can be created (kernel driver)"
+            sudo umount /mnt/ag4-exfat
+            sudo losetup -d "$device"
+          else
+            probe "exfat fuse device" "$(ls -l /dev/fuse 2>&1)"
+            sudo mount.exfat-fuse -o "uid=$(id -u),gid=$(id -g)" "$image" /mnt/ag4-exfat && probe exfat "fuse mount ok: $(findmnt -no FSTYPE /mnt/ag4-exfat)" || probe exfat "fuse mount failed"
+            touch /mnt/ag4-exfat/probe.bin && probe exfat "a file can be created (fuse driver)"
+            sudo umount /mnt/ag4-exfat || true
+          fi
+
+      - name: a log-writes device (the crash tests of concept 6.7)
+        continue-on-error: true
+        shell: bash
+        run: |
+          probe() { echo "[probe] $1: $2"; }
+          sudo modprobe dm-log-writes
+          probe "dmsetup targets after modprobe" "$(sudo dmsetup targets | tr '\n' ';')"
+          data="$RUNNER_TEMP/ag4-data.img"; log="$RUNNER_TEMP/ag4-log.img"
+          truncate -s 256M "$data"; truncate -s 512M "$log"
+          data_dev=$(sudo losetup -f --show "$data"); log_dev=$(sudo losetup -f --show "$log")
+          sectors=$(sudo blockdev --getsz "$data_dev")
+          if sudo dmsetup create ag4log --table "0 $sectors log-writes $data_dev $log_dev"; then
+            probe "log-writes device" "created: $(sudo dmsetup table ag4log)"
+            sudo mkfs.ext4 -q /dev/mapper/ag4log && probe "mkfs on the log-writes device" "ok" || probe "mkfs on the log-writes device" "failed"
+            sudo mkdir -p /mnt/ag4-log
+            sudo mount /dev/mapper/ag4log /mnt/ag4-log && probe "mount" "ok"
+            sudo touch /mnt/ag4-log/probe.bin
+            sudo dmsetup message ag4log 0 mark ag4-mark && probe "mark" "ok" || probe "mark" "failed"
+            sudo umount /mnt/ag4-log
+            sudo dmsetup remove ag4log
+          else
+            probe "log-writes device" "dmsetup create failed"
+          fi
+          probe "replay tool" "$(command -v replay-log || echo 'replay-log not installed (package: xfstests / the kernel tools/)')"
+          sudo losetup -d "$data_dev" "$log_dev" || true
+
+  windows:
+    name: windows windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: ReFS on a virtual disk
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          foreach ($size in 1024, 4096) {
+            $vhd = Join-Path $env:RUNNER_TEMP "ag4-refs-$size.vhd"
+            $create = Join-Path $env:RUNNER_TEMP "create-refs-$size.txt"
+            $detach = Join-Path $env:RUNNER_TEMP "detach-refs-$size.txt"
+            @("create vdisk file=`"$vhd`" maximum=$size type=expandable", 'attach vdisk', 'create partition primary', 'format fs=refs quick label=AG4REFS', 'assign') | Set-Content -Encoding ascii $create
+            @("select vdisk file=`"$vhd`"", 'detach vdisk') | Set-Content -Encoding ascii $detach
+            $output = (diskpart /s $create 2>&1 | Out-String) -replace '\s+', ' '
+            Write-Output "[probe] refs diskpart ($size MB), tail: $($output.Substring([Math]::Max(0, $output.Length - 500)))"
+            $volume = Get-Volume | Where-Object FileSystemLabel -eq 'AG4REFS' | Select-Object -First 1
+            if ($volume) { Write-Output "[probe] refs ($size MB): volume $($volume.DriveLetter): $($volume.FileSystemType)" } else { Write-Output "[probe] refs ($size MB): no volume" }
+            diskpart /s $detach 2>&1 | Out-Null
+          }
+          # the other way: partition by diskpart, format by PowerShell
+          $vhd = Join-Path $env:RUNNER_TEMP 'ag4-refs-ps.vhd'
+          $create = Join-Path $env:RUNNER_TEMP 'create-refs-ps.txt'
+          @("create vdisk file=`"$vhd`" maximum=4096 type=expandable", 'attach vdisk', 'create partition primary', 'assign') | Set-Content -Encoding ascii $create
+          diskpart /s $create 2>&1 | Out-Null
+          $partition = Get-Partition | Where-Object { $_.DiskNumber -ne 0 -and $_.DriveLetter } | Select-Object -Last 1
+          try {
+            Format-Volume -DriveLetter $partition.DriveLetter -FileSystem ReFS -NewFileSystemLabel AG4REFS -Confirm:$false -ErrorAction Stop | Out-Null
+            Write-Output "[probe] refs by Format-Volume: ok, $((Get-Volume -DriveLetter $partition.DriveLetter).FileSystemType)"
+          } catch {
+            Write-Output "[probe] refs by Format-Volume: failed: $($_.Exception.Message)"
+          }
+
+      - name: Dev Drive of 50 GB
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $vhd = Join-Path $env:RUNNER_TEMP 'ag4-dev50.vhd'
+          $create = Join-Path $env:RUNNER_TEMP 'create-dev50.txt'
+          @("create vdisk file=`"$vhd`" maximum=51200 type=expandable", 'attach vdisk', 'create partition primary', 'assign') | Set-Content -Encoding ascii $create
+          diskpart /s $create 2>&1 | Out-Null
+          $partition = Get-Partition | Where-Object { $_.DiskNumber -ne 0 -and $_.DriveLetter } | Select-Object -Last 1
+          if (-not $partition) { Write-Output '[probe] dev drive 50 GB: no partition'; exit 0 }
+          try {
+            Format-Volume -DriveLetter $partition.DriveLetter -DevDrive -Confirm:$false -ErrorAction Stop | Out-Null
+            $volume = Get-Volume -DriveLetter $partition.DriveLetter
+            Write-Output "[probe] dev drive 50 GB: formatted, file system $($volume.FileSystemType)"
+            New-Item -ItemType File -Path "$($partition.DriveLetter):\probe.bin" -ErrorAction Stop | Out-Null
+            Write-Output "[probe] dev drive 50 GB: a file can be created"
+          } catch {
+            Write-Output "[probe] dev drive 50 GB: failed: $($_.Exception.Message)"
+          }
+
+  macos:
+    name: macos macos-15
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: FAT32 disk image
+        continue-on-error: true
+        shell: bash
+        run: |
+          if output=$(hdiutil create -size 64m -fs "MS-DOS FAT32" -volname AG4FAT32 -o "$RUNNER_TEMP/ag4-fat32" -attach 2>&1); then
+            touch /Volumes/AG4FAT32/probe.bin && echo "[probe] macos FAT32: attached, $(diskutil info /Volumes/AG4FAT32 | grep -E 'File System Personality' | sed 's/ *//'), a file can be created"
+            hdiutil detach /Volumes/AG4FAT32 > /dev/null 2>&1 || true
+          else
+            echo "[probe] macos FAT32: hdiutil failed: $(echo "$output" | tr '\n' ' ' | head -c 200)"
+          fi

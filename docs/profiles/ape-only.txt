@@ -1,0 +1,13 @@
+Mp3.Read = Ape, Id3v2, Id3v1
+Mp3.Write = Ape:create
+Mp3.Remove = Id3v2, Id3v1
+Ape.Write = Ape:create
+Ape.Remove = Id3v2, Id3v1
+WavPack.Write = Ape:create
+WavPack.Remove = Id3v2, Id3v1
+Aac.Write = Ape:create
+Aac.Remove = Id3v2, Id3v1
+Tta.Write = Ape:create
+Tta.Remove = Id3v2, Id3v1
+Musepack.Write = Ape:create
+Musepack.Remove = Id3v2, Id3v1

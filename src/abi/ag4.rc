@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// The version in the file properties of ag4.dll; the numbers come from the project version in CMakeLists.txt.
+#include <winver.h>
+
+#define AG4_TEXT_(x) #x
+#define AG4_TEXT(x) AG4_TEXT_(x)
+#define AG4_VERSION_TEXT AG4_TEXT(AG4_VERSION_MAJOR) "." AG4_TEXT(AG4_VERSION_MINOR) "." AG4_TEXT(AG4_VERSION_PATCH)
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION AG4_VERSION_MAJOR, AG4_VERSION_MINOR, AG4_VERSION_PATCH, 0
+PRODUCTVERSION AG4_VERSION_MAJOR, AG4_VERSION_MINOR, AG4_VERSION_PATCH, 0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+#ifdef _DEBUG
+FILEFLAGS VS_FF_DEBUG
+#else
+FILEFLAGS 0
+#endif
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "AudioGenie4: reads and writes the tags of audio files"
+            VALUE "FileVersion", AG4_VERSION_TEXT
+            VALUE "InternalName", "ag4"
+            VALUE "LegalCopyright", "LGPL-2.1-or-later"
+            VALUE "OriginalFilename", "ag4.dll"
+            VALUE "ProductName", "AudioGenie4"
+            VALUE "ProductVersion", AG4_VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

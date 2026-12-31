@@ -1,0 +1,14 @@
+' Text for a Sub of a VB6 project that holds modAudioGenie4.bas and clsAudioFile.cls.  Use a copy of a file.
+Dim song As New clsAudioFile, id As Variant, item As Variant
+song.OpenFile "C:\Music\copy.mp3"
+Debug.Print song.AudioProperties.sample_rate & " Hz, " & song.DurationSeconds & " s"
+song.SetField AG4_FIELD_TITLE, "New title"
+song.SetNamedField "MOOD", "Calm"
+song.Save
+For Each id In song.TagIds
+    Debug.Print "tag of type " & song.TagType(id)
+    For Each item In song.ItemIds(id)
+        If song.ItemTextCount(item) > 0 Then Debug.Print "  " & song.ItemString(item, AG4_ITEM_KEY) & " = " & song.ItemText(item, 0)
+    Next
+Next
+song.CloseFile

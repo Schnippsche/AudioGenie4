@@ -1,0 +1,10 @@
+Id3v2Version = 3
+Mp3.Read = Id3v2, Ape, Id3v1, Lyrics3
+Mp3.Write = Id3v2:create
+Mp3.Remove = Ape, Id3v1, Lyrics3
+Aac.Read = Id3v2, Ape, Id3v1, Lyrics3
+Aac.Write = Id3v2:create
+Aac.Remove = Ape, Id3v1, Lyrics3
+Tta.Read = Id3v2, Ape, Id3v1, Lyrics3
+Tta.Write = Id3v2:create
+Tta.Remove = Ape, Id3v1, Lyrics3

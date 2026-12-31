@@ -1,0 +1,25 @@
+# The checks that look for faults, not for style; run by tools/build/tidy-linux.sh over src/.
+# Left out on purpose, after a look at their findings on 2026-12-23:
+#   bugprone-easily-swappable-parameters   the planners take offsets and lengths next to each other; nothing to fix without wrapper types
+#   bugprone-exception-escape              slow, and the C API catches everything in guard.hpp
+#   performance-enum-size                  a byte more or less in an enum does not matter here
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  concurrency-*,
+  performance-*,
+  misc-redundant-expression,
+  misc-unconventional-assign-operator,
+  misc-throw-by-value-catch-by-reference,
+  misc-definitions-in-headers,
+  misc-new-delete-overloads,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-pro-type-member-init,
+  cppcoreguidelines-virtual-class-destructor,
+  cppcoreguidelines-missing-std-forward,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -performance-enum-size
+HeaderFilterRegex: '.*/src/.*\.hpp$'

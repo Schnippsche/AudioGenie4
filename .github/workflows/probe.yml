@@ -1,0 +1,262 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# What do the hosted runners offer?  Plan M1.8, Task 5.  Started by hand only; it prints one "[probe] <what>: <result>" line per fact and
+# changes nothing.  Every probe step continues on error, so that one missing tool does not hide the others.
+name: probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: linux ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - name: system and tools
+        continue-on-error: true
+        shell: bash
+        run: |
+          echo "[probe] os: $(. /etc/os-release; echo "$PRETTY_NAME")"
+          echo "[probe] kernel: $(uname -r)"
+          echo "[probe] architecture: $(uname -m)"
+          echo "[probe] cpus: $(nproc)"
+          echo "[probe] memory: $(free -m | awk '/Mem:/ {print $2 " MB"}')"
+          for tool in cmake ninja gcc g++ clang python3 dotnet java git fpc; do
+            if command -v "$tool" > /dev/null 2>&1; then
+              echo "[probe] $tool: $("$tool" --version 2>&1 | head -n 1)"
+            else
+              echo "[probe] $tool: not installed"
+            fi
+          done
+          echo "[probe] dotnet sdks: $(dotnet --list-sdks 2>&1 | tr '\n' ';')"
+          echo "[probe] python ctypes: $(python3 -c 'import ctypes; print("ok", ctypes.sizeof(ctypes.c_void_p) * 8, "bit")' 2>&1)"
+          echo "[probe] sudo without password: $(sudo -n true 2>&1 && echo yes || echo no)"
+          echo "[probe] tmpfs /dev/shm: $(df -T /dev/shm | tail -n 1)"
+          echo "[probe] runner temp file system: $(df -T "$RUNNER_TEMP" | tail -n 1)"
+
+      - name: install Free Pascal
+        continue-on-error: true
+        shell: bash
+        run: |
+          if sudo apt-get install -y -qq fp-compiler > /dev/null 2>&1; then
+            echo "[probe] free pascal install: ok, $(fpc -iV 2>&1 | head -n 1)"
+          else
+            echo "[probe] free pascal install: failed"
+          fi
+
+      - name: loop file systems
+        continue-on-error: true
+        shell: bash
+        run: |
+          probe() { echo "[probe] file system $1: $2"; }
+          sudo apt-get update -qq > /dev/null 2>&1 || true
+          sudo apt-get install -y -qq xfsprogs btrfs-progs dosfstools exfatprogs > /dev/null 2>&1 || probe tools "installing the mkfs tools failed"
+          ls -l /dev/loop-control > /dev/null 2>&1 && probe loop-control "present" || probe loop-control "missing"
+          for fs in ext4 xfs btrfs vfat exfat; do
+            image="$RUNNER_TEMP/ag4-$fs.img"
+            mount_point="/mnt/ag4-$fs"
+            rm -f "$image"
+            truncate -s 512M "$image"
+            if ! device=$(sudo losetup -f --show "$image" 2>&1); then probe "$fs" "losetup failed: $device"; continue; fi
+            case "$fs" in
+              vfat) make="mkfs.vfat -F 32" ;;
+              exfat) make="mkfs.exfat" ;;
+              *) make="mkfs.$fs" ;;
+            esac
+            if ! output=$(sudo $make "$device" 2>&1); then
+              probe "$fs" "mkfs failed: $(echo "$output" | tr '\n' ' ' | head -c 200)"
+              sudo losetup -d "$device"
+              continue
+            fi
+            sudo mkdir -p "$mount_point"
+            if ! output=$(sudo mount "$device" "$mount_point" 2>&1); then
+              probe "$fs" "mount failed: $output"
+              sudo losetup -d "$device"
+              continue
+            fi
+            sudo chown "$(id -u):$(id -g)" "$mount_point" 2> /dev/null || true
+            if touch "$mount_point/probe.bin" 2> /dev/null; then
+              probe "$fs" "mounted as $(stat -f -c '%T' "$mount_point"), a file can be created by the runner user"
+            else
+              probe "$fs" "mounted as $(stat -f -c '%T' "$mount_point"), but the runner user cannot create a file"
+            fi
+            sudo umount "$mount_point"
+            sudo losetup -d "$device"
+          done
+
+      - name: device mapper (the crash tests of concept 6.7)
+        continue-on-error: true
+        shell: bash
+        run: |
+          echo "[probe] dmsetup targets: $(sudo dmsetup targets 2>&1 | tr '\n' ';')"
+          echo "[probe] dm-log-writes module: $(modinfo dm-log-writes 2>&1 | head -n 1)"
+          echo "[probe] modprobe dm-log-writes: $(sudo modprobe dm-log-writes 2>&1 && echo loaded || echo failed)"
+
+  windows:
+    name: windows ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    steps:
+      - name: system and tools
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Write-Output "[probe] os: $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
+          Write-Output "[probe] architecture: $env:PROCESSOR_ARCHITECTURE"
+          Write-Output "[probe] cpus: $env:NUMBER_OF_PROCESSORS"
+          foreach ($tool in 'cmake', 'ninja', 'cl', 'clang', 'python', 'py', 'dotnet', 'java', 'git', 'fpc', 'choco') {
+            $found = Get-Command $tool -ErrorAction SilentlyContinue
+            if ($found) { Write-Output "[probe] ${tool}: $($found.Source)" } else { Write-Output "[probe] ${tool}: not on PATH" }
+          }
+          Write-Output "[probe] dotnet sdks: $((dotnet --list-sdks 2>&1) -join ';')"
+          Write-Output "[probe] python: $((python --version 2>&1) -join ' ') $(python -c 'import struct,platform; print(struct.calcsize(chr(80))*8, platform.machine())' 2>&1)"
+          Write-Output "[probe] python launcher: $((py -0 2>&1) -join ';')"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            Write-Output "[probe] visual studio: $((& $vswhere -latest -products * -property displayName) -join ';') $((& $vswhere -latest -products * -property installationVersion) -join ';')"
+            Write-Output "[probe] vc tools components: $((& $vswhere -latest -products * -property catalog_productLineVersion) -join ';')"
+            Write-Output "[probe] arm64 build tools: $((& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath) -join ';')"
+            Write-Output "[probe] x86/x64 build tools: $((& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) -join ';')"
+          } else {
+            Write-Output "[probe] visual studio: vswhere not found"
+          }
+          Write-Output "[probe] volumes: $((Get-Volume | Where-Object DriveLetter | ForEach-Object { '{0}: {1} {2} GB free' -f $_.DriveLetter, $_.FileSystemType, [int]($_.SizeRemaining / 1GB) }) -join '; ')"
+
+      - name: install Free Pascal
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $out = (choco install freepascal -y --no-progress 2>&1 | Select-Object -Last 3) -join ' '
+          Write-Output "[probe] free pascal install: exit $LASTEXITCODE, $out"
+          Write-Output "[probe] fpc: $((fpc -iV 2>&1) -join ' ')"
+
+      - name: file systems on virtual disks
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          foreach ($fs in 'ntfs', 'fat32', 'exfat', 'refs') {
+            $vhd = Join-Path $env:RUNNER_TEMP "ag4-$fs.vhd"
+            $label = "AG4$($fs.ToUpper())"
+            $create = Join-Path $env:RUNNER_TEMP "create-$fs.txt"
+            $detach = Join-Path $env:RUNNER_TEMP "detach-$fs.txt"
+            @("create vdisk file=`"$vhd`" maximum=512 type=expandable", 'attach vdisk', 'create partition primary',
+              "format fs=$fs quick label=$label", 'assign') | Set-Content -Encoding ascii $create
+            @("select vdisk file=`"$vhd`"", 'detach vdisk') | Set-Content -Encoding ascii $detach
+            $output = (diskpart /s $create 2>&1 | Out-String) -replace '\s+', ' '
+            $volume = Get-Volume | Where-Object FileSystemLabel -eq $label | Select-Object -First 1
+            if ($volume -and $volume.DriveLetter) {
+              $root = "$($volume.DriveLetter):\"
+              try {
+                New-Item -ItemType File -Path (Join-Path $root 'probe.bin') -ErrorAction Stop | Out-Null
+                Write-Output "[probe] file system ${fs}: $root is $($volume.FileSystemType), a file can be created"
+              } catch {
+                Write-Output "[probe] file system ${fs}: $root is $($volume.FileSystemType), but creating a file failed: $($_.Exception.Message)"
+              }
+            } else {
+              Write-Output "[probe] file system ${fs}: no volume. diskpart said: $($output.Substring(0, [Math]::Min(300, $output.Length)))"
+            }
+            diskpart /s $detach 2>&1 | Out-Null
+          }
+
+      - name: Dev Drive
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $vhd = Join-Path $env:RUNNER_TEMP 'ag4-dev.vhd'
+          $create = Join-Path $env:RUNNER_TEMP 'create-dev.txt'
+          @("create vdisk file=`"$vhd`" maximum=1024 type=expandable", 'attach vdisk', 'create partition primary', 'assign') | Set-Content -Encoding ascii $create
+          diskpart /s $create 2>&1 | Out-Null
+          $partition = Get-Partition | Where-Object { $_.DiskNumber -ne 0 -and $_.DriveLetter } | Select-Object -Last 1
+          if (-not $partition) { Write-Output '[probe] dev drive: no partition on the virtual disk'; exit 0 }
+          try {
+            Format-Volume -DriveLetter $partition.DriveLetter -DevDrive -Confirm:$false -ErrorAction Stop | Out-Null
+            $volume = Get-Volume -DriveLetter $partition.DriveLetter
+            Write-Output "[probe] dev drive: formatted, file system $($volume.FileSystemType)"
+          } catch {
+            Write-Output "[probe] dev drive: Format-Volume -DevDrive failed: $($_.Exception.Message)"
+          }
+
+  macos:
+    name: macos ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    steps:
+      - name: system and tools
+        continue-on-error: true
+        shell: bash
+        run: |
+          echo "[probe] os: $(sw_vers -productName) $(sw_vers -productVersion)"
+          echo "[probe] architecture: $(uname -m)"
+          echo "[probe] cpus: $(sysctl -n hw.ncpu)"
+          for tool in cmake ninja clang gcc python3 dotnet java git fpc brew; do
+            if command -v "$tool" > /dev/null 2>&1; then
+              echo "[probe] $tool: $("$tool" --version 2>&1 | head -n 1)"
+            else
+              echo "[probe] $tool: not installed"
+            fi
+          done
+          echo "[probe] dotnet sdks: $(dotnet --list-sdks 2>&1 | tr '\n' ';')"
+          echo "[probe] python ctypes: $(python3 -c 'import ctypes; print("ok", ctypes.sizeof(ctypes.c_void_p) * 8, "bit")' 2>&1)"
+          echo "[probe] boot volume: $(diskutil info / | grep -E 'File System Personality' | sed 's/ *//')"
+
+      - name: install Free Pascal
+        continue-on-error: true
+        shell: bash
+        run: |
+          if brew install fpc > /dev/null 2>&1; then
+            echo "[probe] free pascal install: ok, $(fpc -iV 2>&1 | head -n 1)"
+          else
+            echo "[probe] free pascal install: failed"
+          fi
+
+      - name: disk images
+        continue-on-error: true
+        shell: bash
+        run: |
+          for fs in APFS HFS+ ExFAT MS-DOS; do
+            name="AG4-$(echo "$fs" | tr -d '+')"
+            if output=$(hdiutil create -size 64m -fs "$fs" -volname "$name" -o "$RUNNER_TEMP/$name" -attach 2>&1); then
+              if touch "/Volumes/$name/probe.bin" 2> /dev/null; then
+                echo "[probe] file system $fs: attached, $(diskutil info "/Volumes/$name" | grep -E 'File System Personality' | sed 's/ *//'), a file can be created"
+              else
+                echo "[probe] file system $fs: attached, but creating a file failed"
+              fi
+              hdiutil detach "/Volumes/$name" > /dev/null 2>&1 || true
+            else
+              echo "[probe] file system $fs: hdiutil failed: $(echo "$output" | tr '\n' ' ' | head -c 200)"
+            fi
+          done
+
+  python-x86:
+    name: python x86 on windows
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v7
+        id: python
+        continue-on-error: true
+        with:
+          python-version: '3.12'
+          architecture: x86
+      - name: what did we get
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Write-Output "[probe] python x86 setup outcome: ${{ steps.python.outcome }}"
+          Write-Output "[probe] python x86: $((python --version 2>&1) -join ' ') pointer bits $(python -c 'import struct; print(struct.calcsize(chr(80))*8)' 2>&1)"
+          Write-Output "[probe] python x86 ctypes: $(python -c 'import ctypes; print(ctypes.sizeof(ctypes.c_void_p) * 8)' 2>&1)"
