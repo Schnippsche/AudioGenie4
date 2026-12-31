@@ -6,6 +6,7 @@
 #   -Docker         adds the release build and tests on big-endian Linux (s390x under QEMU in Docker; from scratch about 22 minutes, then only what changed is compiled; at the end of a branch)
 # Roots of the file system tests: AG4_CHECK_ROOTS_WIN (x64) and AG4_CHECK_ROOTS_WIN_X86 (default: %TEMP% and every existing <drive>:\ag4-roots; several with ;)
 # and AG4_CHECK_ROOTS_LINUX (inside WSL, see matrix-linux.sh).  A root on a drive that is not there is reported as skipped, not as a pass.
+# AG4_WSL_HOME: another home directory inside WSL for the build trees (a second checkout needs its own: CMake refuses a tree of another source directory).
 # AG4_FUZZ_PARALLEL: the fuzz targets that run at the same time (default 6); AG4_TEST_JOBS: the parts of the suite (default one per processor, at most 8).
 # Never two steps at the same time; no step stops the others.  The exit code is the number of FAILs.
 param([string]$Only = '', [switch]$NoLinux, [switch]$Docker, [switch]$Quick)
@@ -136,6 +137,8 @@ $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
 $distro = if ($env:AG4_WSL_DISTRO) { $env:AG4_WSL_DISTRO } else { 'Ubuntu' }
 $linuxOk = (-not $NoLinux) -and (Test-Path $wsl)
 $linuxRoot = ''
+$linuxEnv = if ($env:AG4_WSL_HOME) { "env HOME=$($env:AG4_WSL_HOME) " } else { '' }
+$linuxHome = if ($env:AG4_WSL_HOME) { $env:AG4_WSL_HOME } else { '~' }
 if ($linuxOk) {
     $linuxRoot = ((& $wsl -d $distro -- wslpath -a ($root -replace '\\', '/') 2>$null) | Out-String).Trim()
     if (-not $linuxRoot) { $linuxOk = $false }
@@ -145,16 +148,16 @@ if ($linuxOk) {
     foreach ($variant in @('debug', 'release', 'debug asan', 'debug tsan', 'release asan')) {
         Step "linux build $variant (with ctest)" ((Quote $wslBuild) + " $variant")
     }
-    Step 'linux build release gcc 13 (as the CI)' ((Quote $wsl) + " -d $distro -- sh $linuxRoot/tools/build/build-linux-gcc13.sh")
-    Step 'linux build debug clang (with ctest)' ((Quote $wsl) + " -d $distro -- sh $linuxRoot/tools/build/build-linux-clang.sh")
-    Step 'linux fuzz build and seeds (clang)' ((Quote $wsl) + " -d $distro -- sh $linuxRoot/tools/build/build-fuzz.sh")
+    Step 'linux build release gcc 13 (as the CI)' ((Quote $wsl) + " -d $distro -- ${linuxEnv}sh $linuxRoot/tools/build/build-linux-gcc13.sh")
+    Step 'linux build debug clang (with ctest)' ((Quote $wsl) + " -d $distro -- ${linuxEnv}sh $linuxRoot/tools/build/build-linux-clang.sh")
+    Step 'linux fuzz build and seeds (clang)' ((Quote $wsl) + " -d $distro -- ${linuxEnv}sh $linuxRoot/tools/build/build-fuzz.sh")
     $fuzzParallel = if ($env:AG4_FUZZ_PARALLEL) { $env:AG4_FUZZ_PARALLEL } else { '6' }
-    Step 'linux fuzz 30 s per target' ((Quote $wsl) + " -d $distro -- env AG4_FUZZ_PARALLEL=$fuzzParallel sh $linuxRoot/tools/build/run-fuzz.sh 30")
-    Step 'linux matrix (ext4, tmpfs, 9p)' ((Quote $wsl) + " -d $distro -- sh $linuxRoot/tools/build/matrix-linux.sh")
+    Step 'linux fuzz 30 s per target' ((Quote $wsl) + " -d $distro -- ${linuxEnv}env AG4_FUZZ_PARALLEL=$fuzzParallel sh $linuxRoot/tools/build/run-fuzz.sh 30")
+    Step 'linux matrix (ext4, tmpfs, 9p)' ((Quote $wsl) + " -d $distro -- ${linuxEnv}sh $linuxRoot/tools/build/matrix-linux.sh")
     foreach ($config in 'debug', 'release') {
-        Step "linux abi callers $config" ((Quote $wsl) + " -d $distro -- sh $linuxRoot/tools/build/run-abi-callers.sh $config")
+        Step "linux abi callers $config" ((Quote $wsl) + " -d $distro -- ${linuxEnv}sh $linuxRoot/tools/build/run-abi-callers.sh $config")
     }
-    Step 'linux bindings release' ((Quote $wsl) + " -d $distro -- sh -c `"python3 -I $linuxRoot/bindings/test.py ~/ag4-build/bin/Release/libag4.so`"")
+    Step 'linux bindings release' ((Quote $wsl) + " -d $distro -- python3 -I $linuxRoot/bindings/test.py $linuxHome/ag4-build/bin/Release/libag4.so")
 } else {
     Skip 'linux (WSL steps)' $(if ($NoLinux) { 'switched off with -NoLinux' } else { "WSL or the distribution '$distro' is not available" })
 }

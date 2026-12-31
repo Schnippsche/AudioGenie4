@@ -131,11 +131,12 @@ inline uint32_t fourcc(std::string_view t) {
 // size u32 (header + payload), type, payload.
 inline Bytes box(std::string_view type, const Bytes& payload = {}) {
     if (type.size() != 4) throw std::invalid_argument("a box type has four bytes");
-    Bytes b;
-    b.reserve(8 + payload.size());  // also keeps gcc 13 on ARM64 from a false -Warray-bounds in the growing of the vector
-    append(b, u32(8 + payload.size()));
-    append(b, text(type));
-    append(b, payload);
+    // the whole size at once: a vector that grows here gets a false -Warray-bounds from gcc 13 on ARM64 and gcc 15 on x64
+    Bytes b(8 + payload.size());
+    const Bytes size = u32(b.size()), name = text(type);
+    std::copy(size.begin(), size.end(), b.begin());
+    std::copy(name.begin(), name.end(), b.begin() + 4);
+    std::copy(payload.begin(), payload.end(), b.begin() + 8);
     return b;
 }
 // A box whose type is a number (the index of an mdta item, the terminator atom of type 0).
