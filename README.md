@@ -9,7 +9,7 @@ library can use it. It is the successor of AudioGenie3.
 - **Thread-safe:** any number of threads can work on different files, without locks in the application.
 - **No dependencies** to install, no global settings, no network access.
 
-**Status:** version 0.1.0, before the first release. All formats are read and written. There are [bindings](bindings/README.md) for C#, VB.NET, Python, Java, Delphi, VB6 and XProfan. There are no binary downloads yet: build it from source.
+**Status:** version 0.1.0, the first release. All formats are read and written. There are [bindings](bindings/README.md) for C#, VB.NET, Python, Java, Delphi, VB6 and XProfan. The libraries for Windows, Linux and macOS are on the [releases page](https://github.com/Schnippsche/AudioGenie4/releases); or [build](#build) it from source.
 
 ## What it does
 

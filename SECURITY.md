@@ -6,4 +6,4 @@ damage the audio data of a file it saves is a security problem.
 Please do not open a public issue for it. Use **Report a vulnerability** on the *Security* page of this repository and describe the version, the platform, the calls and, if possible, the
 smallest file that shows the problem. Do not attach copyrighted music.
 
-Before the first release only the newest state of `main` gets fixes.
+Fixes are made on `main` and come with the next release; older releases get none.

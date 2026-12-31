@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.0 (not released)
+## 0.1.0 (2026-12-31)
 
-The first public state.
+The first release.
 
 - Reads and writes the tags and pictures of MP3, FLAC, MP4, Ogg, WAV, AIFF, ASF/WMA, Monkey's Audio, WavPack, TTA, Musepack and raw AAC files.
 - General fields with rules per format, and access to every single tag and entry.
